@@ -1,11 +1,18 @@
 import {readFile} from 'node:fs/promises';
 import {getResolution, isValidCell} from 'h3-js';
 
+export interface GeoPoint {
+  readonly latitude: number;
+  readonly longitude: number;
+}
+
 export interface EdgeEntry {
   lengthM: number;
   lanes: number;
   /** 셀 ID → 셀 안 엣지 길이(m) */
   cells: ReadonlyMap<string, number>;
+  /** 진행 방향 순서의 엣지 폴리라인(선택). 있으면 차량 좌표·진행각 기반 직접 매칭에 쓴다. */
+  geometry?: readonly GeoPoint[];
 }
 
 /** 도로 구간–셀 테이블(design.md §5.3). Worker는 읽기만 한다. */
@@ -69,7 +76,7 @@ export function parseEdgeCellTable(
     if (edgeId.startsWith('_'))
       return invalid(`edge id starts with "_": ${edgeId}`);
     if (!isObject(value)) return invalid(`edge ${edgeId} is not an object`);
-    const {lengthM, lanes, cells} = value;
+    const {lengthM, lanes, cells, geometry} = value;
     if (!isPositive(lengthM))
       return invalid(`edge ${edgeId} lengthM must be > 0`);
     if (!Number.isInteger(lanes) || (lanes as number) < 1) {
@@ -88,7 +95,31 @@ export function parseEdgeCellTable(
       }
       cellMap.set(cellId, length);
     }
-    edges.set(edgeId, {lengthM, lanes: lanes as number, cells: cellMap});
+    let parsedGeometry: readonly GeoPoint[] | undefined;
+    if (geometry !== undefined) {
+      if (!Array.isArray(geometry) || geometry.length < 2) {
+        return invalid(`edge ${edgeId} geometry must be an array of at least 2 points`);
+      }
+      const points: GeoPoint[] = [];
+      for (const p of geometry) {
+        if (
+          !isObject(p) ||
+          typeof p.latitude !== 'number' ||
+          !Number.isFinite(p.latitude) ||
+          Math.abs(p.latitude) > 90 ||
+          typeof p.longitude !== 'number' ||
+          !Number.isFinite(p.longitude) ||
+          Math.abs(p.longitude) > 180
+        ) {
+          return invalid(`edge ${edgeId} has an invalid geometry point`);
+        }
+        points.push({latitude: p.latitude, longitude: p.longitude});
+      }
+      parsedGeometry = points;
+    }
+    const entry: EdgeEntry = {lengthM, lanes: lanes as number, cells: cellMap};
+    if (parsedGeometry) entry.geometry = parsedGeometry;
+    edges.set(edgeId, entry);
   }
   return {ok: true, table: {version: json.generatedAt, edges}};
 }

@@ -1,4 +1,7 @@
-import {computeEdgeDensities} from '../../src/density/density-calculator';
+import {
+  computeEdgeDensities,
+  computeEdgeDensitiesFromVehicles,
+} from '../../src/density/density-calculator';
 import {parseEdgeCellTable} from '../../src/density/edge-cell-table';
 import fixture from '../fixtures/edge-cell-table.fixture.json';
 
@@ -42,5 +45,60 @@ describe('computeEdgeDensities', () => {
     expect(densities.get('e1')).toBeCloseTo(4 / 0.8, 9);
     expect(densities.get('e2')).toBe(0);
     expect([...densities.keys()].sort()).toEqual(['e1', 'e2']);
+  });
+});
+
+describe('computeEdgeDensitiesFromVehicles', () => {
+  it('같은 셀의 반대 방향·교차 엣지를 오염시키지 않고 진행 방향 엣지에만 밀도를 집계한다', () => {
+    const result = parseEdgeCellTable(
+      {
+        schemaVersion: 1,
+        h3Resolution: 9,
+        generatedAt: '2026-11-28T00:00:00.000Z',
+        edges: {
+          northbound: {
+            lengthM: 100,
+            lanes: 1,
+            cells: {[C1]: 100},
+            geometry: [
+              {latitude: 37.445, longitude: 126.65},
+              {latitude: 37.446, longitude: 126.65},
+            ],
+          },
+          southbound: {
+            lengthM: 100,
+            lanes: 1,
+            cells: {[C1]: 100},
+            geometry: [
+              {latitude: 37.446, longitude: 126.65},
+              {latitude: 37.445, longitude: 126.65},
+            ],
+          },
+          eastbound: {
+            lengthM: 100,
+            lanes: 1,
+            cells: {[C1]: 100},
+            geometry: [
+              {latitude: 37.4455, longitude: 126.65},
+              {latitude: 37.4455, longitude: 126.651},
+            ],
+          },
+        },
+      },
+      9,
+    );
+    if (!result.ok) throw new Error(result.reason);
+
+    const vehicles = Array.from({length: 5}, () => ({
+      latitude: 37.4455,
+      longitude: 126.65,
+      headingDegrees: 2,
+      h3CellId: C1,
+    }));
+
+    const densities = computeEdgeDensitiesFromVehicles(vehicles, result.table);
+    expect(densities.get('northbound')).toBeCloseTo(50, 9);
+    expect(densities.get('southbound')).toBe(0);
+    expect(densities.get('eastbound')).toBe(0);
   });
 });
